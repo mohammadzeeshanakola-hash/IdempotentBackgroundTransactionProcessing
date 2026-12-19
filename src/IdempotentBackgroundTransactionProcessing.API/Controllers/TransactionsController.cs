@@ -22,6 +22,7 @@ public sealed class TransactionsController(ITransactionInput input, ITransaction
             return Ok(new { duplicate = true, message = result.Message, transaction = result.Transaction is null ? null : TransactionService.ToResponse(result.Transaction) });
 
         var response = TransactionService.ToResponse(result.Transaction!);
+
         return AcceptedAtAction(nameof(GetById), new { id = response.TransactionId }, response);
     }
 
