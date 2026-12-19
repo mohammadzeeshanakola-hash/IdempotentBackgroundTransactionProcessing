@@ -1,0 +1,11 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/IdempotentBackgroundTransactionProcessing.API/IdempotentBackgroundTransactionProcessing.API.csproj" />
+    <Project Path="src/IdempotentBackgroundTransactionProcessing.Application/IdempotentBackgroundTransactionProcessing.Application.csproj" />
+    <Project Path="src/IdempotentBackgroundTransactionProcessing.Domain/IdempotentBackgroundTransactionProcessing.Domain.csproj" />
+    <Project Path="src/IdempotentBackgroundTransactionProcessing.Infrastructure/IdempotentBackgroundTransactionProcessing.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/IdempotentBackgroundTransactionProcessing.Tests/IdempotentBackgroundTransactionProcessing.Tests.csproj" />
+  </Folder>
+</Solution>
