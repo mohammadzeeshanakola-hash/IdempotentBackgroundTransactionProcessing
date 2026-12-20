@@ -39,6 +39,7 @@ public sealed class TransactionExecutionStore(
         }
 
         transaction.Status = TransactionStatus.PROCESSING;
+        await db.SaveChangesAsync(cancellationToken);
         logger.LogInformation("Transaction processing started. TransactionId: {TransactionId}", transaction.TransactionId);
         if (failureSimulator.ShouldFail(transaction))
         {

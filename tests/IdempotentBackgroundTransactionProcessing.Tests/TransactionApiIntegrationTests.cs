@@ -75,6 +75,62 @@ public sealed class TransactionApiIntegrationTests
         Assert.False(await db.Transactions.AnyAsync(x => x.TransactionId == "http-invalid"));
     }
 
+    public static IEnumerable<object[]> InvalidTransactionPayloads()
+    {
+        yield return new object[] { "missing TransactionId", """{"requestId":"r","accountId":"a","transactionType":"credit","amount":10,"currency":"INR","sequenceNumber":1}""" };
+        yield return new object[] { "empty TransactionId", """{"transactionId":"","requestId":"r","accountId":"a","transactionType":"credit","amount":10,"currency":"INR","sequenceNumber":1}""" };
+        yield return new object[] { "whitespace TransactionId", """{"transactionId":"   ","requestId":"r","accountId":"a","transactionType":"credit","amount":10,"currency":"INR","sequenceNumber":1}""" };
+        yield return new object[] { "missing RequestId", """{"transactionId":"t","accountId":"a","transactionType":"credit","amount":10,"currency":"INR","sequenceNumber":1}""" };
+        yield return new object[] { "missing AccountId", """{"transactionId":"t","requestId":"r","transactionType":"credit","amount":10,"currency":"INR","sequenceNumber":1}""" };
+        yield return new object[] { "unsupported TransactionType", """{"transactionId":"t","requestId":"r","accountId":"a","transactionType":"other","amount":10,"currency":"INR","sequenceNumber":1}""" };
+        yield return new object[] { "zero Amount", """{"transactionId":"t","requestId":"r","accountId":"a","transactionType":"credit","amount":0,"currency":"INR","sequenceNumber":1}""" };
+        yield return new object[] { "negative Amount", """{"transactionId":"t","requestId":"r","accountId":"a","transactionType":"credit","amount":-10,"currency":"INR","sequenceNumber":1}""" };
+        yield return new object[] { "missing Amount", """{"transactionId":"t","requestId":"r","accountId":"a","transactionType":"credit","currency":"INR","sequenceNumber":1}""" };
+        yield return new object[] { "invalid Currency", """{"transactionId":"t","requestId":"r","accountId":"a","transactionType":"credit","amount":10,"currency":"US","sequenceNumber":1}""" };
+        yield return new object[] { "zero SequenceNumber", """{"transactionId":"t","requestId":"r","accountId":"a","transactionType":"credit","amount":10,"currency":"INR","sequenceNumber":0}""" };
+        yield return new object[] { "negative SequenceNumber", """{"transactionId":"t","requestId":"r","accountId":"a","transactionType":"credit","amount":10,"currency":"INR","sequenceNumber":-1}""" };
+        yield return new object[] { "missing SequenceNumber", """{"transactionId":"t","requestId":"r","accountId":"a","transactionType":"credit","amount":10,"currency":"INR"}""" };
+        yield return new object[] { "malformed JSON", """{"transactionId":"t","requestId":}""" };
+    }
+
+    [Theory]
+    [MemberData(nameof(InvalidTransactionPayloads))]
+    public async Task Invalid_transaction_payload_returns_bad_request_without_persisting_or_applying_effects(string scenario, string payload)
+    {
+        Assert.False(string.IsNullOrWhiteSpace(scenario));
+        using var factory = new TransactionApiFactory();
+        using var client = factory.CreateClient();
+
+        using var response = await PostRawTransactionAsync(client, payload);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.False(string.IsNullOrWhiteSpace(await response.Content.ReadAsStringAsync()));
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        Assert.Empty(await db.Transactions.ToListAsync());
+        Assert.Empty(await db.Accounts.ToListAsync());
+        Assert.Empty(await db.LedgerEntries.ToListAsync());
+    }
+
+    [Fact]
+    public async Task Valid_debit_is_accepted_and_updates_balance_once()
+    {
+        using var factory = new TransactionApiFactory();
+        using var client = factory.CreateClient();
+        using var creditResponse = await PostTransactionAsync(client, Request("http-debit-funding", "http-debit-funding-request", "http-debit-account", 100, 1));
+        Assert.Equal(HttpStatusCode.Accepted, creditResponse.StatusCode);
+        await WaitForProcessedAsync(client, "http-debit-funding");
+
+        using var debitResponse = await PostRawTransactionAsync(client, """{"transactionId":"http-debit","requestId":"http-debit-request","accountId":"http-debit-account","transactionType":"debit","amount":40,"currency":"INR","sequenceNumber":2}""");
+        Assert.Equal(HttpStatusCode.Accepted, debitResponse.StatusCode);
+        await WaitForProcessedAsync(client, "http-debit");
+
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        Assert.Equal(60m, await db.Accounts.Where(x => x.AccountId == "http-debit-account").Select(x => x.Balance).SingleAsync());
+        Assert.Equal(1, await db.LedgerEntries.CountAsync(x => x.TransactionId == "http-debit"));
+    }
+
     [Fact]
     public async Task Get_by_id_returns_transaction_and_unknown_id_returns_not_found()
     {
@@ -150,6 +206,9 @@ public sealed class TransactionApiIntegrationTests
 
     private static Task<HttpResponseMessage> PostTransactionAsync(HttpClient client, TransactionRequestDto request) =>
         client.PostAsync("/api/transactions/Submit", JsonContent.Create(request, options: RequestJsonOptions));
+
+    private static Task<HttpResponseMessage> PostRawTransactionAsync(HttpClient client, string payload) =>
+        client.PostAsync("/api/transactions/Submit", new StringContent(payload, System.Text.Encoding.UTF8, "application/json"));
 
     private static TransactionRequestDto Request(string transactionId, string requestId, string accountId, decimal amount, int sequenceNumber) => new()
     {

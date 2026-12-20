@@ -12,7 +12,8 @@ public static class DependencyInjection
         services.AddScoped<RetryService>();
         services.AddSingleton<IdempotencyService>();
         services.AddScoped<ITransactionService, TransactionService>();
-        services.AddScoped<ITransactionInput, TransactionServiceInput>();
+        services.AddScoped<ITransactionInputAdapter, TransactionServiceInput>();
+        services.AddScoped<ITransactionInput, ValidatingTransactionInput>();
         services.AddScoped<ITransactionProcessor, TransactionProcessor>();
         return services;
     }

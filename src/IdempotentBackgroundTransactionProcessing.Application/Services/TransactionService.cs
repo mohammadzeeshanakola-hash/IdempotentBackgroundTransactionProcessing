@@ -8,7 +8,6 @@ namespace IdempotentBackgroundTransactionProcessing.Services;
 
 public sealed class TransactionService(
     ITransactionRepository repository,
-    TransactionValidationService validation,
     IdempotencyService idempotency,
     IConfiguration configuration,
     ILogger<TransactionService> logger) : ITransactionService
@@ -30,13 +29,6 @@ public sealed class TransactionService(
 
     private async Task<SubmissionResult> SubmitCoreAsync(TransactionRequestDto request, CancellationToken cancellationToken)
     {
-        var validationError = validation.Validate(request);
-        if (validationError is not null)
-        {
-            logger.LogWarning("Transaction rejected by validation. TransactionId: {TransactionId}; Reason: {Reason}", request.TransactionId, validationError);
-            return new SubmissionResult(null, false, false, validationError, IsInvalid: true);
-        }
-
         var byTransactionId = await repository.FindByTransactionIdAsync(request.TransactionId, cancellationToken);
         var byRequestId = await repository.FindByRequestIdAsync(request.RequestId, cancellationToken);
         if (byTransactionId is not null && byRequestId is not null && byTransactionId.Id != byRequestId.Id)
